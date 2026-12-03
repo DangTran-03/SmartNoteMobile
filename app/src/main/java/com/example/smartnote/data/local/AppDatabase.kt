@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.example.smartnote.data.local.dao.CategoryDao
 import com.example.smartnote.data.local.dao.NoteDao
+import com.example.smartnote.data.local.dao.SearchHistoryDao
 import com.example.smartnote.data.local.dao.TagDao
 import com.example.smartnote.data.local.entity.*
 
@@ -22,6 +23,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun categoryDao(): CategoryDao
     abstract fun tagDao(): TagDao
+
+    abstract fun searchHistoryDao(): SearchHistoryDao
 
     companion object {
         fun create(context: Context): AppDatabase =

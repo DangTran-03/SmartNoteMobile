@@ -10,5 +10,6 @@ data class NoteQuery(
     val scope: NoteScope = NoteScope.ALL,
     val categoryId: Long? = null,
     val sort: SortOption = SortOption(),
-    val limit: Int? = null
+    val limit: Int? = null,
+    val search: String = ""
 )

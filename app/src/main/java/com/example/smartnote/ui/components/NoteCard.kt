@@ -16,6 +16,7 @@ import com.example.smartnote.model.NoteListItem
 import com.example.smartnote.ui.theme.CardBackground
 import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.SecondaryText
+import com.example.smartnote.util.toComposeColor
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -23,7 +24,9 @@ fun NoteCard(note: NoteListItem, modifier: Modifier = Modifier, onClick: () -> U
     Card(
         modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = CardBackground),
+        colors = CardDefaults.cardColors(
+            containerColor = note.noteColor?.toComposeColor() ?: CardBackground
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(Modifier.padding(16.dp)) {

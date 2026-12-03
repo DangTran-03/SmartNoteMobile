@@ -59,7 +59,8 @@ import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.PrimaryBlue
 import com.example.smartnote.ui.theme.SecondaryText
 import com.example.smartnote.ui.components.PickCategorySheet
-
+import com.example.smartnote.ui.components.LockDialog
+import com.example.smartnote.ui.components.LockMode
 @Composable
 fun AllNotesScreen(
     viewModel: AllNotesViewModel,
@@ -79,6 +80,11 @@ fun AllNotesScreen(
     var filterOpen by remember { mutableStateOf(false) }
     var selectedNote by remember { mutableStateOf<NoteListItem?>(null) }
     var categoryPickNote by remember { mutableStateOf<NoteListItem?>(null) }
+    var lockTarget by remember { mutableStateOf<Pair<NoteListItem, LockMode>?>(null) }
+    val openLock: (NoteListItem, LockMode) -> Unit = { n, m ->
+        viewModel.clearLockError()
+        lockTarget = n to m
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Nghe sự kiện "đã chuyển vào thùng rác" -> hiện Snackbar có nút Hoàn tác
@@ -209,6 +215,9 @@ fun AllNotesScreen(
             onChangeCategory = { categoryPickNote = note },
             onToggleArchive = { viewModel.toggleArchived(note) },
             onTrash = { viewModel.moveToTrash(note) },
+            onLock = { openLock(note, LockMode.SET) },
+            onChangePassword = { openLock(note, LockMode.CHANGE) },
+            onRemoveLock = { openLock(note, LockMode.REMOVE) },
             onDismiss = { selectedNote = null }
         )
     }
@@ -219,6 +228,21 @@ fun AllNotesScreen(
             selectedId = note.categoryId,
             onSelect = { id -> viewModel.changeCategory(note, id) },
             onDismiss = { categoryPickNote = null }
+        )
+    }
+
+    lockTarget?.let { (note, mode) ->
+        LockDialog(
+            mode = mode,
+            errorMessage = viewModel.lockError,
+            isWorking = viewModel.lockWorking,
+            onConfirm = { current, new ->
+                viewModel.submitLock(note, mode, current, new) { lockTarget = null }
+            },
+            onDismiss = {
+                viewModel.clearLockError()
+                lockTarget = null
+            }
         )
     }
 

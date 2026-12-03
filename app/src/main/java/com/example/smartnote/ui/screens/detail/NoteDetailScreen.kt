@@ -59,7 +59,15 @@ import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.PrimaryBlue
 import com.example.smartnote.ui.theme.SecondaryText
 import com.example.smartnote.util.formatUpdatedAt
-
+import com.example.smartnote.util.toComposeColor
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.ui.text.style.TextDecoration
+import com.example.smartnote.data.local.entity.ChecklistItemEntity
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.foundation.layout.size
+import com.example.smartnote.ui.components.LockDialog
+import com.example.smartnote.ui.components.LockMode
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun NoteDetailScreen(
@@ -74,11 +82,15 @@ fun NoteDetailScreen(
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     var showActions by remember { mutableStateOf(false) }
     var showCategoryPicker by remember { mutableStateOf(false) }
+    var lockMode by remember { mutableStateOf<LockMode?>(null) }
 
     val detail: NoteDetail? = when (val s = state) {
         is UiState.Content -> s.data
         else -> null
     }
+
+    // Ghi chú khóa mà chưa mở khóa: không được vẽ nội dung, thẻ, tóm tắt, checklist
+    val isLockedNow = detail?.note?.lockHash != null && !viewModel.isUnlocked
 
     Box(
         Modifier
@@ -98,13 +110,33 @@ fun NoteDetailScreen(
                     UiState.Loading -> LoadingSkeleton()
                     is UiState.Empty -> Box(Modifier.fillMaxSize())
                     is UiState.Error -> StateMessage("Không mở được ghi chú", s.message, "Quay lại", onBack)
-                    is UiState.Content -> DetailBody(
-                        data = s.data,
-                        onEdit = { onEdit(noteId) },
-                        modifier = Modifier.weight(1f)
-                    )
+                    is UiState.Content -> {
+                        if (isLockedNow) {
+                            LockedNoteBody(
+                                title = s.data.note.title,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            DetailBody(
+                                data = s.data,
+                                onEdit = { onEdit(noteId) },
+                                onToggleChecklist = viewModel::toggleChecklistItem,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        if (isLockedNow) {
+            LockDialog(
+                mode = LockMode.UNLOCK,
+                errorMessage = viewModel.lockError,
+                isWorking = viewModel.lockWorking,
+                onConfirm = { current, _ -> viewModel.unlock(current) },
+                onDismiss = onBack          // hủy mở khóa thì quay về màn trước
+            )
         }
 
         detail?.let { d ->
@@ -118,6 +150,9 @@ fun NoteDetailScreen(
                     onChangeCategory = { showCategoryPicker = true },
                     onToggleArchive = { viewModel.toggleArchived(note) },
                     onTrash = { viewModel.moveToTrash(note, onDone = onBack) },
+                    onLock = { viewModel.clearLockError(); lockMode = LockMode.SET },
+                    onChangePassword = { viewModel.clearLockError(); lockMode = LockMode.CHANGE },
+                    onRemoveLock = { viewModel.clearLockError(); lockMode = LockMode.REMOVE },
                     onDismiss = { showActions = false }
                 )
             }
@@ -127,6 +162,21 @@ fun NoteDetailScreen(
                     selectedId = note.categoryId,
                     onSelect = { id -> viewModel.changeCategory(note, id) },
                     onDismiss = { showCategoryPicker = false }
+                )
+            }
+
+            lockMode?.let { mode ->
+                LockDialog(
+                    mode = mode,
+                    errorMessage = viewModel.lockError,
+                    isWorking = viewModel.lockWorking,
+                    onConfirm = { current, new ->
+                        viewModel.submitLock(note, mode, current, new) { lockMode = null }
+                    },
+                    onDismiss = {
+                        viewModel.clearLockError()
+                        lockMode = null
+                    }
                 )
             }
         }
@@ -139,7 +189,7 @@ private fun NoteDetail.toListItem() = NoteListItem(
     title = note.title,
     preview = "",
     categoryName = categoryName,
-    tags = tags,
+    tags = if (note.lockHash != null) emptyList() else tags,
     isPinned = note.isPinned,
     isFavorite = note.isFavorite,
     isLocked = note.lockHash != null,
@@ -189,7 +239,12 @@ private fun DetailTopBar(
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailBody(data: NoteDetail, onEdit: () -> Unit, modifier: Modifier = Modifier) {
+private fun DetailBody(
+    data: NoteDetail,
+    onEdit: () -> Unit,
+    onToggleChecklist: (ChecklistItemEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val note = data.note
     Column(modifier) {
         Column(
@@ -225,10 +280,24 @@ private fun DetailBody(data: NoteDetail, onEdit: () -> Unit, modifier: Modifier 
                 SummaryCard(summary)
             }
             Spacer(Modifier.height(18.dp))
-            if (note.content.isBlank()) {
-                Text("Ghi chú chưa có nội dung.", fontSize = 15.sp, color = SecondaryText)
-            } else {
-                Text(note.content, fontSize = 15.sp, lineHeight = 25.sp, color = MainText)
+            val tint = note.noteColor?.toComposeColor()
+            // Ghi chú chỉ có checklist (không có chữ) thì không hiện dòng "chưa có nội dung"
+            val showBody = note.content.isNotBlank() || data.checklist.isEmpty()
+            if (showBody) {
+                if (tint != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(tint, RoundedCornerShape(14.dp))
+                            .padding(16.dp)
+                    ) { NoteBodyText(note.content) }
+                } else {
+                    NoteBodyText(note.content)
+                }
+            }
+            if (data.checklist.isNotEmpty()) {
+                if (showBody) Spacer(Modifier.height(20.dp))
+                ChecklistSection(data.checklist, onToggleChecklist)
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -257,5 +326,71 @@ private fun SummaryCard(summary: String) {
         Text("Tóm tắt AI", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6D28D9))
         Spacer(Modifier.height(4.dp))
         Text(summary, fontSize = 14.sp, color = MainText)
+    }
+}
+
+@Composable
+private fun NoteBodyText(content: String) {
+    if (content.isBlank()) {
+        Text("Ghi chú chưa có nội dung.", fontSize = 15.sp, color = SecondaryText)
+    } else {
+        Text(content, fontSize = 15.sp, lineHeight = 25.sp, color = MainText)
+    }
+}
+
+@Composable
+private fun ChecklistSection(
+    items: List<ChecklistItemEntity>,
+    onToggle: (ChecklistItemEntity) -> Unit
+) {
+    val done = items.count { it.isCompleted }
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = "Checklist · $done/${items.size}",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MainText
+        )
+        items.forEach { item ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = item.isCompleted,
+                    onCheckedChange = { onToggle(item) },
+                    colors = CheckboxDefaults.colors(checkedColor = PrimaryBlue)
+                )
+                Text(
+                    text = item.content,
+                    fontSize = 15.sp,
+                    color = if (item.isCompleted) SecondaryText else MainText,
+                    textDecoration = if (item.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LockedNoteBody(title: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(48.dp))
+        Icon(
+            Icons.Filled.Lock,
+            contentDescription = null,
+            tint = PrimaryBlue,
+            modifier = Modifier.size(48.dp)
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = title.ifBlank { "Untitled" },
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = MainText
+        )
+        Spacer(Modifier.height(4.dp))
+        Text("Ghi chú đã khóa", fontSize = 14.sp, color = SecondaryText)
     }
 }

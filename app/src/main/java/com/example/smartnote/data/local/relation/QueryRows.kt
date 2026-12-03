@@ -12,7 +12,8 @@ data class NoteListRow(
     @ColumnInfo(name = "is_favorite") val isFavorite: Boolean,
     @ColumnInfo(name = "is_locked") val isLocked: Boolean,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
-    @ColumnInfo(name = "category_id") val categoryId: Long?
+    @ColumnInfo(name = "category_id") val categoryId: Long?,
+    @ColumnInfo(name = "note_color") val noteColor: String?
 )
 
 data class CategoryWithCount(

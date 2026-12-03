@@ -27,7 +27,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.smartnote.ui.components.LockMode
+import kotlin.coroutines.cancellation.CancellationException
 enum class ViewMode { LIST, GRID }
 
 /** Sự kiện "vừa chuyển vào thùng rác" để màn hình hiện Snackbar Hoàn tác. */
@@ -109,6 +113,47 @@ class AllNotesViewModel(
     fun clearFilters() {
         _categoryId.value = null
         _tagIds.value = emptySet()
+    }
+
+    // ----- Khóa ghi chú (4e-2b) -----
+    var lockError by mutableStateOf<String?>(null)
+        private set
+    var lockWorking by mutableStateOf(false)
+        private set
+
+    fun clearLockError() { lockError = null }
+
+    /**
+     * SET dùng newPassword; CHANGE dùng cả hai; REMOVE dùng current.
+     * Thành công -> gọi onSuccess (màn hình đóng dialog). Sai mật khẩu -> lockError.
+     */
+    fun submitLock(
+        note: NoteListItem,
+        mode: LockMode,
+        current: String,
+        newPassword: String,
+        onSuccess: () -> Unit
+    ) {
+        if (lockWorking) return
+        lockWorking = true
+        lockError = null
+        viewModelScope.launch {
+            try {
+                val ok = when (mode) {
+                    LockMode.SET -> { noteRepository.lockNote(note.id, newPassword); true }
+                    LockMode.CHANGE -> noteRepository.changeLockPassword(note.id, current, newPassword)
+                    LockMode.REMOVE -> noteRepository.removeLock(note.id, current)
+                    LockMode.UNLOCK -> false   // không dùng ở danh sách
+                }
+                if (ok) onSuccess() else lockError = "Sai mật khẩu."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lockError = e.message ?: "Không thực hiện được. Thử lại."
+            } finally {
+                lockWorking = false
+            }
+        }
     }
 
     // ----- Note actions -----

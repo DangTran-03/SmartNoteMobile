@@ -12,7 +12,8 @@ import com.example.smartnote.data.local.entity.NoteTagCrossRef
 import com.example.smartnote.data.local.entity.TagEntity
 import com.example.smartnote.data.local.relation.NoteListRow
 import kotlinx.coroutines.flow.Flow
-
+import com.example.smartnote.data.local.entity.ChecklistItemEntity
+import com.example.smartnote.data.local.relation.LockInfo
 @Dao
 abstract class NoteDao {
     // SQL được Repository dựng sẵn; observedEntities cho Room biết bảng nào thay đổi thì phát lại Flow.
@@ -70,31 +71,65 @@ abstract class NoteDao {
     @Query("UPDATE notes SET category_id = :categoryId WHERE id = :id AND deleted_at IS NULL")
     abstract suspend fun setCategory(id: Long, categoryId: Long?)
 
-    // Cập nhật nội dung + danh mục; không đụng tới các cột khác (khóa, màu, ghim...)
+    // Cập nhật nội dung + danh mục + màu; không đụng tới các cột khác (khóa, ghim...)
     @Query(
         "UPDATE notes SET title = :title, content = :content, category_id = :categoryId, " +
-                "updated_at = :updatedAt WHERE id = :id AND deleted_at IS NULL"
+                "note_color = :noteColor, updated_at = :updatedAt WHERE id = :id AND deleted_at IS NULL"
     )
     abstract suspend fun updateFields(
-        id: Long, title: String, content: String, categoryId: Long?, updatedAt: Long
+        id: Long, title: String, content: String, categoryId: Long?, noteColor: String?, updatedAt: Long
     )
 
-    // Tạo ghi chú + liên kết thẻ trong MỘT giao dịch: hoặc cả hai thành công, hoặc không gì được ghi
+    // Tạo ghi chú + liên kết thẻ + checklist trong MỘT giao dịch
     @Transaction
-    open suspend fun insertWithTags(note: NoteEntity, tagIds: List<Long>): Long {
+    open suspend fun insertWithTags(
+        note: NoteEntity, tagIds: List<Long>, checklist: List<ChecklistItemEntity>
+    ): Long {
         val id = insert(note)
         if (tagIds.isNotEmpty()) insertTagLinks(tagIds.map { NoteTagCrossRef(id, it) })
+        if (checklist.isNotEmpty()) insertChecklistItems(checklist.map { it.copy(noteId = id) })
         return id
     }
 
-    // Sửa ghi chú + thay toàn bộ liên kết thẻ trong MỘT giao dịch
+    // Sửa ghi chú + thay toàn bộ liên kết thẻ + thay toàn bộ checklist trong MỘT giao dịch
     @Transaction
     open suspend fun updateWithTags(
-        id: Long, title: String, content: String, categoryId: Long?,
-        updatedAt: Long, tagIds: List<Long>
+        id: Long, title: String, content: String, categoryId: Long?, noteColor: String?,
+        updatedAt: Long, tagIds: List<Long>, checklist: List<ChecklistItemEntity>
     ) {
-        updateFields(id, title, content, categoryId, updatedAt)
+        updateFields(id, title, content, categoryId, noteColor, updatedAt)
         clearTagLinks(id)
         if (tagIds.isNotEmpty()) insertTagLinks(tagIds.map { NoteTagCrossRef(id, it) })
+        clearChecklist(id)
+        if (checklist.isNotEmpty()) insertChecklistItems(checklist.map { it.copy(noteId = id) })
     }
+
+    // ---- Checklist (4d-3) ----
+
+    @Query("SELECT * FROM checklist_items WHERE note_id = :noteId ORDER BY position")
+    abstract fun observeChecklist(noteId: Long): Flow<List<ChecklistItemEntity>>
+
+    @Query("SELECT * FROM checklist_items WHERE note_id = :noteId ORDER BY position")
+    abstract suspend fun getChecklist(noteId: Long): List<ChecklistItemEntity>
+
+    @Query("DELETE FROM checklist_items WHERE note_id = :noteId")
+    abstract suspend fun clearChecklist(noteId: Long)
+
+    @Insert
+    abstract suspend fun insertChecklistItems(items: List<ChecklistItemEntity>)
+
+    // Tick ở Detail: cố ý KHÔNG đổi updated_at
+    @Query("UPDATE checklist_items SET is_completed = :done WHERE id = :id")
+    abstract suspend fun setChecklistItemDone(id: Long, done: Boolean)
+
+    // ---- Khóa ghi chú (4e-1) ----
+
+    @Query("SELECT lock_hash, lock_salt FROM notes WHERE id = :id AND deleted_at IS NULL")
+    abstract suspend fun getLockInfo(id: Long): LockInfo?
+
+    // Đặt/đổi/gỡ khóa. hash và salt luôn đi cùng nhau (cùng null hoặc cùng có giá trị).
+    // Cố ý KHÔNG đổi updated_at.
+    @Query("UPDATE notes SET lock_hash = :hash, lock_salt = :salt WHERE id = :id AND deleted_at IS NULL")
+    abstract suspend fun setLock(id: Long, hash: String?, salt: String?)
+
 }

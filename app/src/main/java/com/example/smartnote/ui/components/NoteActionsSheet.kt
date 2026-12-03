@@ -34,7 +34,8 @@ import com.example.smartnote.ui.theme.ErrorRed
 import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.SecondaryText
 import androidx.compose.material.icons.outlined.Folder
-
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteActionsSheet(
@@ -45,7 +46,11 @@ fun NoteActionsSheet(
     onChangeCategory: () -> Unit,
     onToggleArchive: () -> Unit,
     onTrash: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    // 4e-2b: null = không hiện dòng tương ứng (Detail chưa truyền thì không đổi gì)
+    onLock: (() -> Unit)? = null,
+    onChangePassword: (() -> Unit)? = null,
+    onRemoveLock: (() -> Unit)? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -70,18 +75,36 @@ fun NoteActionsSheet(
                 label = if (note.isFavorite) "Bỏ yêu thích" else "Yêu thích"
             ) { onToggleFavorite(); onDismiss() }
             ActionRow(
+                icon = Icons.Outlined.Folder,
+                label = "Đổi danh mục"
+            ) { onChangeCategory(); onDismiss() }
+            ActionRow(
                 icon = if (isArchivedView) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                 label = if (isArchivedView) "Bỏ lưu trữ" else "Lưu trữ"
             ) { onToggleArchive(); onDismiss() }
+
+            if (note.isLocked) {
+                if (onChangePassword != null) {
+                    ActionRow(icon = Icons.Outlined.Lock, label = "Đổi mật khẩu") {
+                        onChangePassword(); onDismiss()
+                    }
+                }
+                if (onRemoveLock != null) {
+                    ActionRow(icon = Icons.Outlined.LockOpen, label = "Gỡ khóa") {
+                        onRemoveLock(); onDismiss()
+                    }
+                }
+            } else if (onLock != null) {
+                ActionRow(icon = Icons.Outlined.Lock, label = "Khóa ghi chú") {
+                    onLock(); onDismiss()
+                }
+            }
+
             ActionRow(
                 icon = Icons.Outlined.Delete,
                 label = "Chuyển vào thùng rác",
                 color = ErrorRed
             ) { onTrash(); onDismiss() }
-            ActionRow(
-                icon = Icons.Outlined.Folder,
-                label = "Đổi danh mục"
-            ) { onChangeCategory(); onDismiss() }
         }
     }
 }

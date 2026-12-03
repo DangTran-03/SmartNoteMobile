@@ -2,6 +2,7 @@ package com.example.smartnote.data.repository
 
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.example.smartnote.data.local.dao.NoteDao
+import com.example.smartnote.data.local.entity.ChecklistItemEntity
 import com.example.smartnote.data.local.entity.NoteEntity
 import com.example.smartnote.data.local.entity.TagEntity
 import com.example.smartnote.data.local.relation.NoteListRow
@@ -9,7 +10,10 @@ import com.example.smartnote.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-
+import com.example.smartnote.util.PasswordHasher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.example.smartnote.util.LikeEscape
 class NoteRepository(private val noteDao: NoteDao) {
 
     suspend fun setPinned(id: Long, value: Boolean) = noteDao.setPinned(id, value)
@@ -31,24 +35,35 @@ class NoteRepository(private val noteDao: NoteDao) {
 
     suspend fun setCategory(id: Long, categoryId: Long?) = noteDao.setCategory(id, categoryId)
 
+    // ---- Checklist ----
+    fun observeChecklist(noteId: Long): Flow<List<ChecklistItemEntity>> = noteDao.observeChecklist(noteId)
+
+    suspend fun getChecklist(noteId: Long): List<ChecklistItemEntity> = noteDao.getChecklist(noteId)
+
+    suspend fun setChecklistItemDone(id: Long, done: Boolean) = noteDao.setChecklistItemDone(id, done)
+
     suspend fun createNote(
-        title: String, content: String, categoryId: Long?, tagIds: Set<Long>
+        title: String, content: String, categoryId: Long?, noteColor: String?, tagIds: Set<Long>,
+        checklist: List<ChecklistEntry> = emptyList()
     ): Long {
         val now = System.currentTimeMillis()
         return noteDao.insertWithTags(
             NoteEntity(
-                title = title, content = content, categoryId = categoryId,
+                title = title, content = content, categoryId = categoryId, noteColor = noteColor,
                 createdAt = now, updatedAt = now
             ),
-            tagIds.toList()
+            tagIds.toList(),
+            checklist.toEntities()
         )
     }
 
     suspend fun updateNote(
-        id: Long, title: String, content: String, categoryId: Long?, tagIds: Set<Long>
+        id: Long, title: String, content: String, categoryId: Long?, noteColor: String?, tagIds: Set<Long>,
+        checklist: List<ChecklistEntry> = emptyList()
     ) {
         noteDao.updateWithTags(
-            id, title, content, categoryId, System.currentTimeMillis(), tagIds.toList()
+            id, title, content, categoryId, noteColor, System.currentTimeMillis(),
+            tagIds.toList(), checklist.toEntities()
         )
     }
 
@@ -81,6 +96,14 @@ class NoteRepository(private val noteDao: NoteDao) {
                     "WHERE nt2.note_id = n.id AND nt2.tag_id IN ($placeholders))"
             args.addAll(q.tagIds)
         }
+        val keyword = q.search.trim()
+        if (keyword.isNotEmpty()) {
+            val pattern = "%" + LikeEscape.escape(keyword) + "%"
+            // Ghi chú khóa chỉ khớp theo tiêu đề, không khớp nội dung
+            parts += "(n.title LIKE ? ESCAPE '\\' OR (n.lock_hash IS NULL AND n.content LIKE ? ESCAPE '\\'))"
+            args += pattern
+            args += pattern
+        }
         return parts.joinToString(" AND ")
     }
 
@@ -110,6 +133,7 @@ class NoteRepository(private val noteDao: NoteDao) {
                    CASE WHEN n.lock_hash IS NULL THEN substr(n.content, 1, 200) ELSE '' END AS preview,
                    c.name AS category_name,
                    n.category_id AS category_id,
+                   n.note_color AS note_color,
                    CASE WHEN n.lock_hash IS NULL THEN
                         (SELECT GROUP_CONCAT(t.name, char(31)) FROM note_tags nt
                          JOIN tags t ON t.id = nt.tag_id WHERE nt.note_id = n.id)
@@ -125,10 +149,52 @@ class NoteRepository(private val noteDao: NoteDao) {
         return SimpleSQLiteQuery(sql, args.toTypedArray())
     }
 
+    // ---- Khóa ghi chú ----
+
+    private fun requireValidPassword(password: String) {
+        require(password.length in PasswordHasher.MIN_PASSWORD_LENGTH..PasswordHasher.MAX_PASSWORD_LENGTH) {
+            "Mật khẩu phải từ ${PasswordHasher.MIN_PASSWORD_LENGTH} đến ${PasswordHasher.MAX_PASSWORD_LENGTH} ký tự"
+        }
+    }
+
+    /** Đặt khóa lần đầu. Ghi chú đã khóa thì phải dùng changeLockPassword (cần mật khẩu cũ). */
+    suspend fun lockNote(id: Long, password: String) {
+        requireValidPassword(password)
+        check(noteDao.getLockInfo(id)?.lockHash == null) { "Ghi chú đã được khóa" }
+        val hashed = withContext(Dispatchers.Default) { PasswordHasher.hash(password) }
+        noteDao.setLock(id, hashed.hash, hashed.salt)
+    }
+
+    /** true nếu mật khẩu đúng. Ghi chú không khóa hoặc không tồn tại thì trả false. */
+    suspend fun verifyPassword(id: Long, password: String): Boolean {
+        val info = noteDao.getLockInfo(id) ?: return false
+        val hash = info.lockHash ?: return false
+        val salt = info.lockSalt ?: return false
+        return withContext(Dispatchers.Default) { PasswordHasher.verify(password, hash, salt) }
+    }
+
+    /** Gỡ khóa: cần mật khẩu hiện tại. Trả true nếu gỡ thành công. */
+    suspend fun removeLock(id: Long, password: String): Boolean {
+        if (!verifyPassword(id, password)) return false
+        noteDao.setLock(id, null, null)
+        return true
+    }
+
+    /** Đổi mật khẩu: cần mật khẩu cũ. Trả true nếu đổi thành công. */
+    suspend fun changeLockPassword(id: Long, oldPassword: String, newPassword: String): Boolean {
+        requireValidPassword(newPassword)
+        if (!verifyPassword(id, oldPassword)) return false
+        val hashed = withContext(Dispatchers.Default) { PasswordHasher.hash(newPassword) }
+        noteDao.setLock(id, hashed.hash, hashed.salt)
+        return true
+    }
+    private fun List<ChecklistEntry>.toEntities() = mapIndexed { index, e ->
+        ChecklistItemEntity(noteId = 0, content = e.content, isCompleted = e.isCompleted, position = index)
+    }
     private fun NoteListRow.toItem() = NoteListItem(
         id = id, title = title, preview = preview, categoryName = categoryName,
         tags = tagNames?.split('\u001F')?.filter { it.isNotBlank() } ?: emptyList(),
         isPinned = isPinned, isFavorite = isFavorite, isLocked = isLocked, updatedAt = updatedAt,
-        categoryId = categoryId
+        categoryId = categoryId, noteColor = noteColor
     )
 }

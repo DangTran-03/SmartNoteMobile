@@ -7,8 +7,8 @@ import com.example.smartnote.ui.screens.allnotes.AllNotesViewModel
 import com.example.smartnote.ui.screens.dashboard.DashboardViewModel
 import com.example.smartnote.ui.screens.detail.NoteDetailViewModel
 import com.example.smartnote.ui.screens.editor.EditorViewModel
+import com.example.smartnote.ui.screens.search.SearchViewModel
 import com.example.smartnote.ui.screens.trash.TrashViewModel
-
 class ViewModelFactory(private val container: AppContainer) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
@@ -30,6 +30,8 @@ class ViewModelFactory(private val container: AppContainer) : ViewModelProvider.
             ) as T
         modelClass.isAssignableFrom(NoteDetailViewModel::class.java) ->
             NoteDetailViewModel(container.noteRepository, container.categoryRepository) as T
+        modelClass.isAssignableFrom(SearchViewModel::class.java) ->
+            SearchViewModel(container.noteRepository, container.searchRepository) as T
         else -> throw IllegalArgumentException("Chưa đăng ký ViewModel: ${modelClass.name}")
     }
 }

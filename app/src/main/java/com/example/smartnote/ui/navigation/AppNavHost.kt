@@ -1,5 +1,7 @@
 package com.example.smartnote.ui.navigation
 
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -25,9 +27,12 @@ import com.example.smartnote.ui.screens.detail.NoteDetailScreen
 import com.example.smartnote.ui.screens.detail.NoteDetailViewModel
 import com.example.smartnote.ui.screens.editor.EditorScreen
 import com.example.smartnote.ui.screens.editor.EditorViewModel
+import com.example.smartnote.ui.screens.search.SearchScreen
+import com.example.smartnote.ui.screens.search.SearchViewModel
 import com.example.smartnote.ui.screens.trash.TrashScreen
 import com.example.smartnote.ui.screens.trash.TrashViewModel
 
+@RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun AppNavHost(factory: ViewModelFactory) {
     val navController = rememberNavController()
@@ -123,7 +128,13 @@ fun AppNavHost(factory: ViewModelFactory) {
                 )
             }
 
-            composable(Routes.SEARCH) { PlaceholderScreen("Tìm kiếm") }
+            composable(Routes.SEARCH) {
+                val vm: SearchViewModel = viewModel(factory = factory)
+                SearchScreen(
+                    viewModel = vm,
+                    onNoteClick = { navController.navigate(Routes.detailRoute(it)) }
+                )
+            }
             composable(Routes.CATEGORIES) { PlaceholderScreen("Danh mục") }
             composable(Routes.SETTINGS) { PlaceholderScreen("Cài đặt") }
         }
