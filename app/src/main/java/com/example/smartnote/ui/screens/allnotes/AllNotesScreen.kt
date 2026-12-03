@@ -58,6 +58,7 @@ import com.example.smartnote.ui.theme.LightBlue
 import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.PrimaryBlue
 import com.example.smartnote.ui.theme.SecondaryText
+import com.example.smartnote.ui.components.PickCategorySheet
 
 @Composable
 fun AllNotesScreen(
@@ -77,6 +78,7 @@ fun AllNotesScreen(
     var sortMenuOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var selectedNote by remember { mutableStateOf<NoteListItem?>(null) }
+    var categoryPickNote by remember { mutableStateOf<NoteListItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Nghe sự kiện "đã chuyển vào thùng rác" -> hiện Snackbar có nút Hoàn tác
@@ -204,9 +206,19 @@ fun AllNotesScreen(
             isArchivedView = scope == NoteScope.ARCHIVED,
             onTogglePin = { viewModel.togglePinned(note) },
             onToggleFavorite = { viewModel.toggleFavorite(note) },
+            onChangeCategory = { categoryPickNote = note },
             onToggleArchive = { viewModel.toggleArchived(note) },
             onTrash = { viewModel.moveToTrash(note) },
             onDismiss = { selectedNote = null }
+        )
+    }
+
+    categoryPickNote?.let { note ->
+        PickCategorySheet(
+            categories = categories,
+            selectedId = note.categoryId,
+            onSelect = { id -> viewModel.changeCategory(note, id) },
+            onDismiss = { categoryPickNote = null }
         )
     }
 

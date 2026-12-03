@@ -120,6 +120,11 @@ class AllNotesViewModel(
         noteRepository.setFavorite(note.id, !note.isFavorite)
     }
 
+    /** Đổi danh mục từ menu ⋯ (không đổi updated_at). categoryId = null nghĩa là bỏ danh mục. */
+    fun changeCategory(note: NoteListItem, categoryId: Long?) = viewModelScope.launch {
+        noteRepository.setCategory(note.id, categoryId)
+    }
+
     /** Đang xem mục Lưu trữ thì bỏ lưu trữ, ngược lại thì lưu trữ. */
     fun toggleArchived(note: NoteListItem) = viewModelScope.launch {
         noteRepository.setArchived(note.id, _scope.value != NoteScope.ARCHIVED)

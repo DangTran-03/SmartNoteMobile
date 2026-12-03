@@ -23,14 +23,29 @@ class NoteRepository(private val noteDao: NoteDao) {
 
     suspend fun getNote(id: Long): NoteEntity? = noteDao.getById(id)
 
-    suspend fun createNote(title: String, content: String): Long {
+    suspend fun getTagIds(noteId: Long): List<Long> = noteDao.getTagIds(noteId)
+
+    suspend fun setCategory(id: Long, categoryId: Long?) = noteDao.setCategory(id, categoryId)
+
+    suspend fun createNote(
+        title: String, content: String, categoryId: Long?, tagIds: Set<Long>
+    ): Long {
         val now = System.currentTimeMillis()
-        return noteDao.insert(
-            NoteEntity(title = title, content = content, createdAt = now, updatedAt = now)
+        return noteDao.insertWithTags(
+            NoteEntity(
+                title = title, content = content, categoryId = categoryId,
+                createdAt = now, updatedAt = now
+            ),
+            tagIds.toList()
         )
     }
-    suspend fun updateNote(id: Long, title: String, content: String) {
-        noteDao.updateTitleContent(id, title, content, System.currentTimeMillis())
+
+    suspend fun updateNote(
+        id: Long, title: String, content: String, categoryId: Long?, tagIds: Set<Long>
+    ) {
+        noteDao.updateWithTags(
+            id, title, content, categoryId, System.currentTimeMillis(), tagIds.toList()
+        )
     }
 
     fun observeNotes(query: NoteQuery): Flow<List<NoteListItem>> =
@@ -90,6 +105,7 @@ class NoteRepository(private val noteDao: NoteDao) {
             SELECT n.id AS id, n.title AS title,
                    CASE WHEN n.lock_hash IS NULL THEN substr(n.content, 1, 200) ELSE '' END AS preview,
                    c.name AS category_name,
+                   n.category_id AS category_id,
                    CASE WHEN n.lock_hash IS NULL THEN
                         (SELECT GROUP_CONCAT(t.name, char(31)) FROM note_tags nt
                          JOIN tags t ON t.id = nt.tag_id WHERE nt.note_id = n.id)
@@ -107,7 +123,8 @@ class NoteRepository(private val noteDao: NoteDao) {
 
     private fun NoteListRow.toItem() = NoteListItem(
         id = id, title = title, preview = preview, categoryName = categoryName,
-        tags = tagNames?.split('\u001F')?.filter { it.isNotBlank() } ?: emptyList(),   // char(31) = ký tự ngăn cách
-        isPinned = isPinned, isFavorite = isFavorite, isLocked = isLocked, updatedAt = updatedAt
+        tags = tagNames?.split('\u001F')?.filter { it.isNotBlank() } ?: emptyList(),
+        isPinned = isPinned, isFavorite = isFavorite, isLocked = isLocked, updatedAt = updatedAt,
+        categoryId = categoryId
     )
 }

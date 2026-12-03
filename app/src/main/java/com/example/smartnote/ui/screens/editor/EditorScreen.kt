@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,11 +23,17 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -35,9 +43,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.smartnote.ui.common.UiState
+import com.example.smartnote.ui.components.LabelChip
 import com.example.smartnote.ui.components.LeaveDialog
 import com.example.smartnote.ui.components.LoadingSkeleton
+import com.example.smartnote.ui.components.PickCategorySheet
+import com.example.smartnote.ui.components.PickTagsSheet
 import com.example.smartnote.ui.components.StateMessage
 import com.example.smartnote.ui.theme.DarkBlue
 import com.example.smartnote.ui.theme.ErrorRed
@@ -45,6 +57,7 @@ import com.example.smartnote.ui.theme.LightBlue
 import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.PrimaryBlue
 import com.example.smartnote.ui.theme.SecondaryText
+import com.example.smartnote.util.toComposeColor
 
 @Composable
 fun EditorScreen(
@@ -53,6 +66,11 @@ fun EditorScreen(
     onBack: () -> Unit
 ) {
     LaunchedEffect(noteId) { viewModel.start(noteId) }
+
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
+    var showCategorySheet by remember { mutableStateOf(false) }
+    var showTagSheet by remember { mutableStateOf(false) }
 
     // Back hệ thống đi qua cùng đường với mũi tên: kiểm tra thay đổi chưa lưu
     BackHandler { viewModel.onBackRequested(onBack) }
@@ -104,7 +122,17 @@ fun EditorScreen(
                 when (val s = viewModel.uiState) {
                     UiState.Loading -> LoadingSkeleton()
                     is UiState.Error -> StateMessage("Không mở được ghi chú", s.message, "Quay lại", onBack)
-                    else -> EditorFields(viewModel)
+                    else -> {
+                        val category = categories.firstOrNull { it.id == viewModel.categoryId }
+                        MetaRow(
+                            categoryName = category?.name,
+                            categoryColor = category?.color?.toComposeColor(),
+                            tagNames = tags.filter { it.id in viewModel.tagIds }.map { it.name },
+                            onCategoryClick = { showCategorySheet = true },
+                            onTagsClick = { showTagSheet = true }
+                        )
+                        EditorFields(viewModel, Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -114,6 +142,24 @@ fun EditorScreen(
                 onSaveAndExit = { viewModel.saveAndExit(onBack) },
                 onDiscard = { viewModel.discardAndExit(onBack) },
                 onContinue = viewModel::continueEditing
+            )
+        }
+
+        if (showCategorySheet) {
+            PickCategorySheet(
+                categories = categories,
+                selectedId = viewModel.categoryId,
+                onSelect = viewModel::onCategorySelected,
+                onDismiss = { showCategorySheet = false }
+            )
+        }
+
+        if (showTagSheet) {
+            PickTagsSheet(
+                tags = tags,
+                selectedIds = viewModel.tagIds,
+                onConfirm = viewModel::onTagsSelected,
+                onDismiss = { showTagSheet = false }
             )
         }
     }
@@ -134,15 +180,52 @@ private fun SaveStatusText(viewModel: EditorViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditorFields(viewModel: EditorViewModel) {
+private fun MetaRow(
+    categoryName: String?,
+    categoryColor: Color?,
+    tagNames: List<String>,
+    onCategoryClick: () -> Unit,
+    onTagsClick: () -> Unit
+) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TappableChip(onCategoryClick) {
+            LabelChip(
+                text = categoryName ?: "Chọn danh mục",
+                dotColor = categoryColor,
+                highlighted = categoryName != null
+            )
+        }
+        tagNames.forEach { name ->
+            TappableChip(onTagsClick) { LabelChip(name, highlighted = true) }
+        }
+        TappableChip(onTagsClick) { LabelChip("+ Thẻ") }
+    }
+}
+
+@Composable
+private fun TappableChip(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .minimumInteractiveComponentSize()      // vùng chạm tối thiểu 48dp
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+    ) { content() }
+}
+
+@Composable
+private fun EditorFields(viewModel: EditorViewModel, modifier: Modifier = Modifier) {
     val fieldColors = TextFieldDefaults.colors(
         focusedContainerColor = Color.Transparent,
         unfocusedContainerColor = Color.Transparent,
         focusedIndicatorColor = Color.Transparent,
         unfocusedIndicatorColor = Color.Transparent
     )
-    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         TextField(
             value = viewModel.title,
             onValueChange = viewModel::onTitleChange,

@@ -22,7 +22,11 @@ class ViewModelFactory(private val container: AppContainer) : ViewModelProvider.
         modelClass.isAssignableFrom(DashboardViewModel::class.java) ->
             DashboardViewModel(container.noteRepository, container.categoryRepository) as T
         modelClass.isAssignableFrom(EditorViewModel::class.java) ->
-            EditorViewModel(container.noteRepository) as T
+            EditorViewModel(
+                container.noteRepository,
+                container.categoryRepository,
+                container.tagRepository
+            ) as T
         else -> throw IllegalArgumentException("Chưa đăng ký ViewModel: ${modelClass.name}")
     }
 }

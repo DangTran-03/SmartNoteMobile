@@ -33,6 +33,7 @@ import com.example.smartnote.model.NoteListItem
 import com.example.smartnote.ui.theme.ErrorRed
 import com.example.smartnote.ui.theme.MainText
 import com.example.smartnote.ui.theme.SecondaryText
+import androidx.compose.material.icons.outlined.Folder
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,6 +42,7 @@ fun NoteActionsSheet(
     isArchivedView: Boolean,
     onTogglePin: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onChangeCategory: () -> Unit,
     onToggleArchive: () -> Unit,
     onTrash: () -> Unit,
     onDismiss: () -> Unit
@@ -76,6 +78,10 @@ fun NoteActionsSheet(
                 label = "Chuyển vào thùng rác",
                 color = ErrorRed
             ) { onTrash(); onDismiss() }
+            ActionRow(
+                icon = Icons.Outlined.Folder,
+                label = "Đổi danh mục"
+            ) { onChangeCategory(); onDismiss() }
         }
     }
 }
