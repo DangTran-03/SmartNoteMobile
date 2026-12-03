@@ -20,4 +20,15 @@ interface CategoryDao {
         ORDER BY c.id
     """)
     fun observeWithCounts(): Flow<List<CategoryWithCount>>
+
+    /** Số danh mục khác (id != excludeId) đang dùng name_key này. Tạo mới thì truyền excludeId = 0. */
+    @Query("SELECT COUNT(*) FROM categories WHERE name_key = :key AND id != :excludeId")
+    suspend fun countByKey(key: String, excludeId: Long): Int
+
+    @Query("UPDATE categories SET name = :name, name_key = :key, color = :color WHERE id = :id")
+    suspend fun updateFields(id: Long, name: String, key: String, color: String)
+
+    // notes.category_id là FK SET NULL: ghi chú giữ nguyên, về "Chưa phân loại"
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

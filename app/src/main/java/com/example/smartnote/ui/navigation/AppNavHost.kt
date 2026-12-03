@@ -21,6 +21,8 @@ import com.example.smartnote.ui.common.ViewModelFactory
 import com.example.smartnote.ui.components.BottomNavBar
 import com.example.smartnote.ui.screens.allnotes.AllNotesScreen
 import com.example.smartnote.ui.screens.allnotes.AllNotesViewModel
+import com.example.smartnote.ui.screens.categories.CategoriesScreen
+import com.example.smartnote.ui.screens.categories.CategoriesViewModel
 import com.example.smartnote.ui.screens.dashboard.DashboardScreen
 import com.example.smartnote.ui.screens.dashboard.DashboardViewModel
 import com.example.smartnote.ui.screens.detail.NoteDetailScreen
@@ -74,7 +76,14 @@ fun AppNavHost(factory: ViewModelFactory) {
                     onOpenNotes = { scope -> navController.navigate(Routes.notesRoute(scope)) },
                     onOpenTrash = { navController.navigate(Routes.TRASH) },
                     onCreateNote = { navController.navigate(Routes.editorRoute()) },
-                    onNoteClick = { id -> navController.navigate(Routes.detailRoute(id)) }
+                    onNoteClick = { id -> navController.navigate(Routes.detailRoute(id)) },
+                    onSearchClick = {
+                        navController.navigate(Routes.SEARCH) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
             composable(
@@ -135,7 +144,10 @@ fun AppNavHost(factory: ViewModelFactory) {
                     onNoteClick = { navController.navigate(Routes.detailRoute(it)) }
                 )
             }
-            composable(Routes.CATEGORIES) { PlaceholderScreen("Danh mục") }
+            composable(Routes.CATEGORIES) {
+                val vm: CategoriesViewModel = viewModel(factory = factory)
+                CategoriesScreen(viewModel = vm)
+            }
             composable(Routes.SETTINGS) { PlaceholderScreen("Cài đặt") }
         }
     }

@@ -3,7 +3,6 @@ package com.example.smartnote.ui.screens.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,16 +22,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.smartnote.data.local.entity.SearchHistoryEntity
 import com.example.smartnote.ui.common.UiState
+import com.example.smartnote.ui.components.LoadingSkeleton
 import com.example.smartnote.ui.components.NoteCard
 import com.example.smartnote.ui.components.StateMessage
 import com.example.smartnote.ui.theme.ErrorRed
@@ -60,9 +63,11 @@ fun SearchScreen(
     val history by viewModel.history.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val query = viewModel.query
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     Column(
-        modifier = modifier
+        modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color.White, LightBlue)))
             .statusBarsPadding()
@@ -71,36 +76,25 @@ fun SearchScreen(
             value = query,
             onValueChange = viewModel::onQueryChange,
             placeholder = { Text("Tìm theo tiêu đề hoặc nội dung") },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = SecondaryText
-                )
-            },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = SecondaryText) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = viewModel::clearQuery) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Xóa từ khóa",
-                            tint = SecondaryText
-                        )
+                        Icon(Icons.Filled.Close, contentDescription = "Xóa từ khóa", tint = SecondaryText)
                     }
                 }
             },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    viewModel.recordCurrent()
-                    keyboard?.hide()
-                }
-            ),
+            keyboardActions = KeyboardActions(onSearch = {
+                viewModel.recordCurrent()
+                keyboard?.hide()
+            }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
+                .focusRequester(focusRequester)
         )
 
         if (query.isBlank()) {
@@ -123,27 +117,14 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(s.data, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            onClick = {
-                                viewModel.recordCurrent()
-                                onNoteClick(note.id)
-                            }
-                        )
+                        NoteCard(note = note, onClick = {
+                            viewModel.recordCurrent()
+                            onNoteClick(note.id)
+                        })
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-fun LoadingSkeleton() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        CircularProgressIndicator()
     }
 }
 
@@ -162,50 +143,38 @@ private fun HistoryList(
         return
     }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Tìm gần đây",
+            "Tìm gần đây",
             color = MainText,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
-        TextButton(onClick = onClear) {
-            Text(text = "Xóa tất cả", color = ErrorRed)
-        }
+        TextButton(onClick = onClear) { Text("Xóa tất cả", color = ErrorRed) }
     }
     LazyColumn {
         items(history, key = { it.id }) { h ->
             Row(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
                     .clickable { onPick(h.query) }
                     .padding(start = 20.dp, end = 8.dp)
                     .heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.History,
-                    contentDescription = null,
-                    tint = SecondaryText
-                )
-                Spacer(modifier = Modifier.width(12.dp))
+                Icon(Icons.Outlined.History, contentDescription = null, tint = SecondaryText)
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    text = h.query,
+                    h.query,
                     color = MainText,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 IconButton(onClick = { onDelete(h.id) }) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Xóa khỏi lịch sử",
-                        tint = SecondaryText
-                    )
+                    Icon(Icons.Filled.Close, contentDescription = "Xóa khỏi lịch sử", tint = SecondaryText)
                 }
             }
         }

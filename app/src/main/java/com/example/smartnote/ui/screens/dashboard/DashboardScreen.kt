@@ -1,6 +1,5 @@
 package com.example.smartnote.ui.screens.dashboard
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +55,8 @@ fun DashboardScreen(
     onOpenNotes: (NoteScope) -> Unit = {},
     onOpenTrash: () -> Unit = {},
     onCreateNote: () -> Unit = {},
-    onNoteClick: (Long) -> Unit = {}
+    onNoteClick: (Long) -> Unit = {},
+    onSearchClick: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     Box(
@@ -82,7 +82,9 @@ fun DashboardScreen(
                     is UiState.Error -> StateMessage(
                         "Không tải được ghi chú", s.message, "Thử lại", viewModel::retry
                     )
-                    is UiState.Content -> DashboardContent(s.data, onOpenNotes, onOpenTrash, onNoteClick)
+                    is UiState.Content -> DashboardContent(
+                        s.data, onOpenNotes, onOpenTrash, onNoteClick, onSearchClick
+                    )
                 }
             }
         }
@@ -95,7 +97,8 @@ private fun DashboardContent(
     data: DashboardData,
     onOpenNotes: (NoteScope) -> Unit,
     onOpenTrash: () -> Unit,
-    onNoteClick: (Long) -> Unit
+    onNoteClick: (Long) -> Unit,
+    onSearchClick: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -106,10 +109,12 @@ private fun DashboardContent(
             Text("Giúp ý tưởng của bạn đơn giản hóa và nhanh hơn!.", fontSize = 14.sp, color = SecondaryText)
         }
 
-        // Ô tìm kiếm (chưa hoạt động, Search làm ở Giai đoạn 5)
+        // Ô tìm kiếm: bấm vào thì chuyển sang tab Tìm
         Box(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .background(Color.White, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onSearchClick)
+                .background(Color.White)
                 .border(1.dp, BorderColor, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart
