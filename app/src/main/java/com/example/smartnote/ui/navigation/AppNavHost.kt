@@ -21,6 +21,8 @@ import com.example.smartnote.ui.screens.allnotes.AllNotesScreen
 import com.example.smartnote.ui.screens.allnotes.AllNotesViewModel
 import com.example.smartnote.ui.screens.dashboard.DashboardScreen
 import com.example.smartnote.ui.screens.dashboard.DashboardViewModel
+import com.example.smartnote.ui.screens.detail.NoteDetailScreen
+import com.example.smartnote.ui.screens.detail.NoteDetailViewModel
 import com.example.smartnote.ui.screens.editor.EditorScreen
 import com.example.smartnote.ui.screens.editor.EditorViewModel
 import com.example.smartnote.ui.screens.trash.TrashScreen
@@ -33,11 +35,12 @@ fun AppNavHost(factory: ViewModelFactory) {
     val rawRoute = backStackEntry?.destination?.route?.substringBefore('?')
     // Đang ở Thùng rác thì tab Home vẫn sáng
     val currentRoute = if (rawRoute == Routes.TRASH) Routes.HOME else rawRoute
+    // Editor và Detail là màn toàn khung hình: ẩn bottom nav
+    val hideBottomBar = currentRoute == Routes.EDITOR || currentRoute == Routes.DETAIL_PATTERN
 
     Scaffold(
         bottomBar = {
-            // Editor là màn toàn khung hình: ẩn bottom nav
-            if (currentRoute != Routes.EDITOR) {
+            if (!hideBottomBar) {
                 BottomNavBar(
                     items = bottomNavItems,
                     currentRoute = currentRoute,
@@ -66,7 +69,7 @@ fun AppNavHost(factory: ViewModelFactory) {
                     onOpenNotes = { scope -> navController.navigate(Routes.notesRoute(scope)) },
                     onOpenTrash = { navController.navigate(Routes.TRASH) },
                     onCreateNote = { navController.navigate(Routes.editorRoute()) },
-                    onNoteClick = { id -> navController.navigate(Routes.editorRoute(id)) }
+                    onNoteClick = { id -> navController.navigate(Routes.detailRoute(id)) }
                 )
             }
             composable(
@@ -81,13 +84,27 @@ fun AppNavHost(factory: ViewModelFactory) {
                 LaunchedEffect(scopeArg) { vm.setScope(scopeArg) }
                 AllNotesScreen(
                     vm,
-                    onNoteClick = { id -> navController.navigate(Routes.editorRoute(id)) }
+                    onNoteClick = { id -> navController.navigate(Routes.detailRoute(id)) }
                 )
             }
 
             composable(Routes.TRASH) {
                 val vm: TrashViewModel = viewModel(factory = factory)
                 TrashScreen(viewModel = vm, onBack = { navController.popBackStack() })
+            }
+
+            composable(
+                route = Routes.DETAIL_PATTERN,
+                arguments = listOf(navArgument("noteId") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("noteId") ?: return@composable
+                val vm: NoteDetailViewModel = viewModel(factory = factory)
+                NoteDetailScreen(
+                    viewModel = vm,
+                    noteId = id,
+                    onBack = { navController.popBackStack() },
+                    onEdit = { noteId -> navController.navigate(Routes.editorRoute(noteId)) }
+                )
             }
 
             composable(

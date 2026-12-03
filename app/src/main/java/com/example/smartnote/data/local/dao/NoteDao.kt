@@ -57,6 +57,15 @@ abstract class NoteDao {
     @Query("DELETE FROM note_tags WHERE note_id = :noteId")
     abstract suspend fun clearTagLinks(noteId: Long)
 
+    @Query("SELECT * FROM notes WHERE id = :id")
+    abstract fun observeById(id: Long): Flow<NoteEntity?>
+
+    @Query(
+        "SELECT t.* FROM tags t INNER JOIN note_tags nt ON nt.tag_id = t.id " +
+                "WHERE nt.note_id = :noteId ORDER BY t.name_key"
+    )
+    abstract fun observeTagsOfNote(noteId: Long): Flow<List<TagEntity>>
+
     // Đổi danh mục từ menu: cố ý KHÔNG đổi updated_at (giống ghim, yêu thích, lưu trữ)
     @Query("UPDATE notes SET category_id = :categoryId WHERE id = :id AND deleted_at IS NULL")
     abstract suspend fun setCategory(id: Long, categoryId: Long?)

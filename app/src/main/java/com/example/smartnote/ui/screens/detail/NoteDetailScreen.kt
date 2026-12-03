@@ -1,0 +1,261 @@
+package com.example.smartnote.ui.screens.detail
+
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.smartnote.model.NoteListItem
+import com.example.smartnote.ui.common.UiState
+import com.example.smartnote.ui.components.LabelChip
+import com.example.smartnote.ui.components.LoadingSkeleton
+import com.example.smartnote.ui.components.NoteActionsSheet
+import com.example.smartnote.ui.components.PickCategorySheet
+import com.example.smartnote.ui.components.StateMessage
+import com.example.smartnote.ui.theme.DarkBlue
+import com.example.smartnote.ui.theme.LightBlue
+import com.example.smartnote.ui.theme.MainText
+import com.example.smartnote.ui.theme.PrimaryBlue
+import com.example.smartnote.ui.theme.SecondaryText
+import com.example.smartnote.util.formatUpdatedAt
+
+@RequiresApi(Build.VERSION_CODES.O)
+@Composable
+fun NoteDetailScreen(
+    viewModel: NoteDetailViewModel,
+    noteId: Long,
+    onBack: () -> Unit,
+    onEdit: (Long) -> Unit
+) {
+    LaunchedEffect(noteId) { viewModel.start(noteId) }
+
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    var showActions by remember { mutableStateOf(false) }
+    var showCategoryPicker by remember { mutableStateOf(false) }
+
+    val detail: NoteDetail? = when (val s = state) {
+        is UiState.Content -> s.data
+        else -> null
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color.White, LightBlue)))
+    ) {
+        Scaffold(containerColor = Color.Transparent) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize()) {
+                DetailTopBar(
+                    detail = detail,
+                    onBack = onBack,
+                    onToggleFavorite = { detail?.let { viewModel.toggleFavorite(it.note) } },
+                    onTogglePin = { detail?.let { viewModel.togglePinned(it.note) } },
+                    onMore = { showActions = true }
+                )
+                when (val s = state) {
+                    UiState.Loading -> LoadingSkeleton()
+                    is UiState.Empty -> Box(Modifier.fillMaxSize())
+                    is UiState.Error -> StateMessage("Không mở được ghi chú", s.message, "Quay lại", onBack)
+                    is UiState.Content -> DetailBody(
+                        data = s.data,
+                        onEdit = { onEdit(noteId) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        detail?.let { d ->
+            val note = d.note
+            if (showActions) {
+                NoteActionsSheet(
+                    note = d.toListItem(),
+                    isArchivedView = note.isArchived,
+                    onTogglePin = { viewModel.togglePinned(note) },
+                    onToggleFavorite = { viewModel.toggleFavorite(note) },
+                    onChangeCategory = { showCategoryPicker = true },
+                    onToggleArchive = { viewModel.toggleArchived(note) },
+                    onTrash = { viewModel.moveToTrash(note, onDone = onBack) },
+                    onDismiss = { showActions = false }
+                )
+            }
+            if (showCategoryPicker) {
+                PickCategorySheet(
+                    categories = categories,
+                    selectedId = note.categoryId,
+                    onSelect = { id -> viewModel.changeCategory(note, id) },
+                    onDismiss = { showCategoryPicker = false }
+                )
+            }
+        }
+    }
+}
+
+/** NoteActionsSheet nhận NoteListItem nên dựng một bản từ dữ liệu của màn chi tiết. */
+private fun NoteDetail.toListItem() = NoteListItem(
+    id = note.id,
+    title = note.title,
+    preview = "",
+    categoryName = categoryName,
+    tags = tags,
+    isPinned = note.isPinned,
+    isFavorite = note.isFavorite,
+    isLocked = note.lockHash != null,
+    updatedAt = note.updatedAt,
+    categoryId = note.categoryId
+)
+
+@Composable
+private fun DetailTopBar(
+    detail: NoteDetail?,
+    onBack: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit,
+    onMore: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại", tint = DarkBlue)
+        }
+        Spacer(Modifier.weight(1f))
+        if (detail != null) {
+            val note = detail.note
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    imageVector = if (note.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    contentDescription = if (note.isFavorite) "Bỏ yêu thích" else "Yêu thích",
+                    tint = if (note.isFavorite) PrimaryBlue else SecondaryText
+                )
+            }
+            IconButton(onClick = onTogglePin) {
+                Icon(
+                    imageVector = if (note.isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    contentDescription = if (note.isPinned) "Bỏ ghim" else "Ghim",
+                    tint = if (note.isPinned) PrimaryBlue else SecondaryText
+                )
+            }
+            IconButton(onClick = onMore) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "Tùy chọn khác", tint = SecondaryText)
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.O)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailBody(data: NoteDetail, onEdit: () -> Unit, modifier: Modifier = Modifier) {
+    val note = data.note
+    Column(modifier) {
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            Text(
+                text = note.title.ifBlank { "Untitled" },
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MainText
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "${data.categoryName ?: "Chưa phân loại"} · Cập nhật ${formatUpdatedAt(note.updatedAt)}",
+                fontSize = 13.sp,
+                color = SecondaryText
+            )
+            if (data.tags.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    data.tags.forEach { LabelChip(it) }
+                }
+            }
+            // Chỉ hiển thị; nút "Tạo lại" / "Xóa tóm tắt" làm ở Giai đoạn 7
+            note.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+                Spacer(Modifier.height(16.dp))
+                SummaryCard(summary)
+            }
+            Spacer(Modifier.height(18.dp))
+            if (note.content.isBlank()) {
+                Text("Ghi chú chưa có nội dung.", fontSize = 15.sp, color = SecondaryText)
+            } else {
+                Text(note.content, fontSize = 15.sp, lineHeight = 25.sp, color = MainText)
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+        Button(
+            onClick = onEdit,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .heightIn(min = 52.dp)
+        ) { Text("Sửa ghi chú") }
+    }
+}
+
+@Composable
+private fun SummaryCard(summary: String) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0xFFF5F3FF), shape)
+            .border(1.dp, Color(0xFFDDD6FE), shape)
+            .padding(14.dp)
+    ) {
+        Text("Tóm tắt AI", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6D28D9))
+        Spacer(Modifier.height(4.dp))
+        Text(summary, fontSize = 14.sp, color = MainText)
+    }
+}

@@ -10,6 +10,10 @@ object Routes {
     const val SETTINGS = "settings"
     const val TRASH = "trash"
     const val EDITOR = "editor"
+    const val DETAIL = "detail"
+
+    const val DETAIL_PATTERN = "detail/{noteId}"
+    fun detailRoute(noteId: Long): String = "$DETAIL/$noteId"
     const val EDITOR_PATTERN = "editor?noteId={noteId}"
     fun editorRoute(noteId: Long? = null): String =
         if (noteId == null) EDITOR else "$EDITOR?noteId=$noteId"

@@ -3,6 +3,7 @@ package com.example.smartnote.data.repository
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.example.smartnote.data.local.dao.NoteDao
 import com.example.smartnote.data.local.entity.NoteEntity
+import com.example.smartnote.data.local.entity.TagEntity
 import com.example.smartnote.data.local.relation.NoteListRow
 import com.example.smartnote.model.*
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,9 @@ class NoteRepository(private val noteDao: NoteDao) {
 
     suspend fun getNote(id: Long): NoteEntity? = noteDao.getById(id)
 
+    fun observeNote(id: Long): Flow<NoteEntity?> = noteDao.observeById(id)
+
+    fun observeTags(noteId: Long): Flow<List<TagEntity>> = noteDao.observeTagsOfNote(noteId)
     suspend fun getTagIds(noteId: Long): List<Long> = noteDao.getTagIds(noteId)
 
     suspend fun setCategory(id: Long, categoryId: Long?) = noteDao.setCategory(id, categoryId)
