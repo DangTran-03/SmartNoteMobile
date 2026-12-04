@@ -76,6 +76,14 @@ import com.example.smartnote.util.toComposeColor
 import androidx.compose.foundation.layout.imePadding
 import com.example.smartnote.ui.components.LockDialog
 import com.example.smartnote.ui.components.LockMode
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import com.example.smartnote.data.ai.AiRepository
+import com.example.smartnote.data.ai.AiResult
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.smartnote.data.repository.NoteRepository
 @Composable
 fun EditorScreen(
     viewModel: EditorViewModel,
@@ -83,9 +91,19 @@ fun EditorScreen(
     onBack: () -> Unit
 ) {
     LaunchedEffect(noteId) { viewModel.start(noteId) }
-
+    val context = LocalContext.current
+    LaunchedEffect(viewModel.aiNotice) {
+        viewModel.aiNotice?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            viewModel.consumeAiNotice()
+        }
+    }
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val attachments by viewModel.attachments.collectAsStateWithLifecycle()
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) viewModel.addAttachment(uri)
+    }
     var showCategorySheet by remember { mutableStateOf(false) }
     var showTagSheet by remember { mutableStateOf(false) }
     var showColorSheet by remember { mutableStateOf(false) }
@@ -150,9 +168,34 @@ fun EditorScreen(
                             onTagsClick = { showTagSheet = true },
                             onColorClick = { showColorSheet = true }
                         )
+                        AiChipsRow(
+                            canSummarize = viewModel.canSummarize,
+                            canSuggestTags = viewModel.canSuggestTags,
+                            onSummary = { viewModel.requestSummary() },
+                            onTags = { viewModel.requestTags() },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
                         EditorFields(viewModel, Modifier.weight(1f), contentTint = tint)
                         if (viewModel.checklist.isNotEmpty()) ChecklistEditor(viewModel)
-                        EditorBottomBar(content = viewModel.content, onAddChecklist = viewModel::addChecklistItem)
+                        if (attachments.isNotEmpty()) {
+                            AttachmentStrip(
+                                items = attachments,
+                                fileOf = viewModel::attachmentFile,
+                                onRemove = viewModel::removeAttachment,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                        }
+                        EditorBottomBar(
+                            content = viewModel.content,
+                            onAddChecklist = viewModel::addChecklistItem,
+                            imageCount = attachments.size,
+                            canAddImage = viewModel.uiState is UiState.Content && !viewModel.needsUnlock,
+                            onAddImage = {
+                                viewModel.prepareAddImage {
+                                    pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -165,6 +208,15 @@ fun EditorScreen(
                 onContinue = viewModel::continueEditing
             )
         }
+
+        EditorAiDialogs(
+            state = viewModel.aiState,
+            onConfirmSend = { viewModel.confirmAi() },
+            onDismiss = { viewModel.dismissAi() },
+            onSaveSummary = { viewModel.saveSummary(it) },
+            onApplyTags = { viewModel.applyTags(it) },
+            onRetry = { viewModel.retryAi() }
+        )
 
         if (viewModel.needsUnlock) {
             LockDialog(
@@ -305,7 +357,6 @@ private fun EditorFields(
         )
     }
 }
-
 @Composable
 private fun ChecklistEditor(viewModel: EditorViewModel) {
     Column(
@@ -329,7 +380,6 @@ private fun ChecklistEditor(viewModel: EditorViewModel) {
         TextButton(onClick = viewModel::addChecklistItem) { Text("+ Thêm mục", color = PrimaryBlue) }
     }
 }
-
 @Composable
 private fun ChecklistRow(
     item: ChecklistDraft,
@@ -368,15 +418,24 @@ private fun ChecklistRow(
         }
     }
 }
-
 @Composable
-private fun EditorBottomBar(content: String, onAddChecklist: () -> Unit) {
+private fun EditorBottomBar(
+    content: String,
+    onAddChecklist: () -> Unit,
+    imageCount: Int,
+    canAddImage: Boolean,
+    onAddImage: () -> Unit
+) {
     val words = remember(content) { countWords(content) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         TextButton(onClick = onAddChecklist) { Text("☐ Checklist", color = PrimaryBlue) }
+        TextButton(
+            onClick = onAddImage,
+            enabled = canAddImage && imageCount < NoteRepository.MAX_ATTACHMENTS
+        ) { Text("🖼 Ảnh ($imageCount/${NoteRepository.MAX_ATTACHMENTS})", color = PrimaryBlue) }
         Spacer(Modifier.weight(1f))
         Text("$words từ", fontSize = 12.sp, color = SecondaryText)
     }

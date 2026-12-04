@@ -29,6 +29,19 @@ class TagRepository(private val tagDao: TagDao) {
         }
     }
 
+    /** Trả về id thẻ cùng tên (theo normalizeName), chưa có thì tạo mới. Tên không hợp lệ -> null. */
+    suspend fun findOrCreateId(name: String): Long? {
+        val clean = cleanName(name)
+        if (validateName(clean) != null) return null
+        val key = normalizeName(clean)
+        tagDao.findIdByKey(key)?.let { return it }
+        return try {
+            tagDao.insert(TagEntity(name = clean, nameKey = key, createdAt = System.currentTimeMillis()))
+        } catch (e: SQLiteConstraintException) {
+            tagDao.findIdByKey(key)
+        }
+    }
+
     suspend fun rename(id: Long, name: String): String? {
         val clean = cleanName(name)
         validateName(clean)?.let { return it }

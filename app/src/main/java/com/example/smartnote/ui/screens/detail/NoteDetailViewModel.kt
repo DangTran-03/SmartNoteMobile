@@ -24,6 +24,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import  com.example.smartnote.ui.components.LockMode
+import com.example.smartnote.data.ai.AiRepository
+import com.example.smartnote.data.ai.AiResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import androidx.compose.runtime.snapshotFlow
+import com.example.smartnote.data.local.entity.AttachmentEntity
+import java.io.File
 
 /** Ghi chú + tên danh mục + tên các thẻ + checklist, gom sẵn để màn hình chỉ việc vẽ. */
 data class NoteDetail(
@@ -33,10 +40,19 @@ data class NoteDetail(
     val checklist: List<ChecklistItemEntity>
 )
 
+/** Trạng thái luồng tạo tóm tắt bằng AI ở màn Chi tiết. */
+sealed interface SummaryAiState {
+    data object Idle : SummaryAiState
+    data object Loading : SummaryAiState
+    data class Preview(val text: String) : SummaryAiState
+    data class Failed(val message: String) : SummaryAiState
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class NoteDetailViewModel(
     private val noteRepository: NoteRepository,
-    categoryRepository: CategoryRepository
+    categoryRepository: CategoryRepository,
+    private val aiRepository: AiRepository
 ) : ViewModel() {
 
     private val noteId = MutableStateFlow<Long?>(null)
@@ -67,6 +83,24 @@ class NoteDetailViewModel(
             }
             .catch { emit(UiState.Error("Không mở được ghi chú.")) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    /** Ảnh chỉ được nạp khi ghi chú không khóa, hoặc đã mở khóa ở màn này. */
+    val attachments: StateFlow<List<AttachmentEntity>> =
+        noteId
+            .filterNotNull()
+            .flatMapLatest { id ->
+                combine(
+                    noteRepository.observeNote(id),
+                    noteRepository.observeAttachments(id),
+                    snapshotFlow { isUnlocked }
+                ) { note, list, unlocked ->
+                    if (note == null || note.deletedAt != null || (note.lockHash != null && !unlocked)) emptyList()
+                    else list
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun attachmentFile(a: AttachmentEntity): File = noteRepository.attachmentFile(a)
 
     /** Gọi một lần khi mở màn hình. */
     fun start(id: Long) {
@@ -135,6 +169,47 @@ class NoteDetailViewModel(
         }
     }
 
+    // ----- Tóm tắt AI (7b) -----
+    var summaryAi by mutableStateOf<SummaryAiState>(SummaryAiState.Idle)
+        private set
+    private var summaryJob: Job? = null
+
+    /** Gọi AI tạo tóm tắt. Chỉ được gọi sau khi người dùng đã bấm "Gửi" ở hộp xác nhận. */
+    fun generateSummary(note: NoteEntity) {
+        if (note.lockHash != null) {   // KHÔNG BAO GIỜ gửi ghi chú đã khóa
+            summaryAi = SummaryAiState.Failed("Không dùng AI cho ghi chú đã khóa.")
+            return
+        }
+        if (summaryAi is SummaryAiState.Loading) return
+        summaryAi = SummaryAiState.Loading
+        summaryJob = viewModelScope.launch {
+            val result = aiRepository.summarize(note.title, note.content)
+            ensureActive()   // đã hủy thì không hiện kết quả muộn
+            summaryAi = when (result) {
+                is AiResult.Success -> SummaryAiState.Preview(result.value)
+                is AiResult.Failure -> SummaryAiState.Failed(result.message)
+            }
+        }
+    }
+
+    /** Hủy khi đang chờ AI. */
+    fun cancelSummary() {
+        summaryJob?.cancel()
+        summaryAi = SummaryAiState.Idle
+    }
+
+    /** Đóng bản xem trước hoặc thông báo lỗi. */
+    fun dismissSummary() { summaryAi = SummaryAiState.Idle }
+
+    /** Người dùng đã xác nhận bản xem trước. Không đổi updated_at. */
+    fun saveSummary(noteId: Long, text: String) {
+        summaryAi = SummaryAiState.Idle
+        viewModelScope.launch { noteRepository.setSummary(noteId, text) }
+    }
+
+    fun clearSummary(note: NoteEntity) {
+        viewModelScope.launch { noteRepository.setSummary(note.id, null) }
+    }
     private fun buildState(
         note: NoteEntity?,
         tags: List<TagEntity>,

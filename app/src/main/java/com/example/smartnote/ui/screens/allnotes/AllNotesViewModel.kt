@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.smartnote.ui.components.LockMode
 import kotlin.coroutines.cancellation.CancellationException
+import com.example.smartnote.data.repository.SettingsRepository
 enum class ViewMode { LIST, GRID }
 
 /** Sự kiện "vừa chuyển vào thùng rác" để màn hình hiện Snackbar Hoàn tác. */
@@ -41,7 +42,8 @@ data class TrashEvent(val noteId: Long, val message: String)
 class AllNotesViewModel(
     private val noteRepository: NoteRepository,
     categoryRepository: CategoryRepository,
-    tagRepository: TagRepository
+    tagRepository: TagRepository,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     private val _scope = MutableStateFlow(NoteScope.ALL)
@@ -50,8 +52,10 @@ class AllNotesViewModel(
     private val _sort = MutableStateFlow(SortOption())
     val sort: StateFlow<SortOption> = _sort.asStateFlow()
 
-    private val _viewMode = MutableStateFlow(ViewMode.LIST)
-    val viewMode: StateFlow<ViewMode> = _viewMode.asStateFlow()
+    /** Lấy từ DataStore (nguồn duy nhất), mặc định LIST cho tới khi đọc xong. */
+    val viewMode: StateFlow<ViewMode> = settingsRepository.gridView
+        .map { grid -> if (grid) ViewMode.GRID else ViewMode.LIST }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ViewMode.LIST)
 
     private val retryTrigger = MutableStateFlow(0)
 
@@ -100,7 +104,9 @@ class AllNotesViewModel(
     fun setSort(option: SortOption) { _sort.value = option }
 
     fun toggleViewMode() {
-        _viewMode.value = if (_viewMode.value == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+        viewModelScope.launch {
+            settingsRepository.setGridView(viewMode.value == ViewMode.LIST)
+        }
     }
 
     fun retry() { retryTrigger.value += 1 }

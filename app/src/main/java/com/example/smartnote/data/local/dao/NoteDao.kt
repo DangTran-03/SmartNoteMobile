@@ -105,7 +105,6 @@ abstract class NoteDao {
     }
 
     // ---- Checklist (4d-3) ----
-
     @Query("SELECT * FROM checklist_items WHERE note_id = :noteId ORDER BY position")
     abstract fun observeChecklist(noteId: Long): Flow<List<ChecklistItemEntity>>
 
@@ -123,7 +122,6 @@ abstract class NoteDao {
     abstract suspend fun setChecklistItemDone(id: Long, done: Boolean)
 
     // ---- Khóa ghi chú (4e-1) ----
-
     @Query("SELECT lock_hash, lock_salt FROM notes WHERE id = :id AND deleted_at IS NULL")
     abstract suspend fun getLockInfo(id: Long): LockInfo?
 
@@ -131,5 +129,8 @@ abstract class NoteDao {
     // Cố ý KHÔNG đổi updated_at.
     @Query("UPDATE notes SET lock_hash = :hash, lock_salt = :salt WHERE id = :id AND deleted_at IS NULL")
     abstract suspend fun setLock(id: Long, hash: String?, salt: String?)
+
+    @Query("UPDATE notes SET summary = :summary WHERE id = :id AND deleted_at IS NULL AND lock_hash IS NULL")
+    abstract suspend fun setSummary(id: Long, summary: String?)
 
 }

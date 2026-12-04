@@ -1,11 +1,15 @@
 package com.example.smartnote.data.repository
 
+import android.net.Uri
 import androidx.sqlite.db.SimpleSQLiteQuery
+import com.example.smartnote.data.local.dao.AttachmentDao
 import com.example.smartnote.data.local.dao.NoteDao
+import com.example.smartnote.data.local.entity.AttachmentEntity
 import com.example.smartnote.data.local.entity.ChecklistItemEntity
 import com.example.smartnote.data.local.entity.NoteEntity
 import com.example.smartnote.data.local.entity.TagEntity
 import com.example.smartnote.data.local.relation.NoteListRow
+import com.example.smartnote.data.storage.AttachmentStorage
 import com.example.smartnote.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -14,34 +18,39 @@ import com.example.smartnote.util.PasswordHasher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.smartnote.util.LikeEscape
-class NoteRepository(private val noteDao: NoteDao) {
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
+class NoteRepository(private val noteDao: NoteDao,
+                     private val attachmentDao: AttachmentDao,
+                     private val storage: AttachmentStorage
+) {
     suspend fun setPinned(id: Long, value: Boolean) = noteDao.setPinned(id, value)
     suspend fun setFavorite(id: Long, value: Boolean) = noteDao.setFavorite(id, value)
     suspend fun setArchived(id: Long, value: Boolean) = noteDao.setArchived(id, value)
     suspend fun moveToTrash(id: Long) = noteDao.setDeletedAt(id, System.currentTimeMillis())
     suspend fun restore(id: Long) = noteDao.setDeletedAt(id, null)
-
-    suspend fun deleteForever(id: Long) = noteDao.deleteTrashedById(id)
-
-    suspend fun emptyTrash() = noteDao.deleteAllTrashed()
-
+    suspend fun deleteForever(id: Long) {
+        val paths = attachmentDao.pathsOfTrashedNote(id)
+        noteDao.deleteTrashedById(id)
+        paths.forEach(storage::delete)
+    }
+    suspend fun emptyTrash() {
+        val paths = attachmentDao.pathsOfAllTrashed()
+        noteDao.deleteAllTrashed()
+        paths.forEach(storage::delete)
+    }
     suspend fun getNote(id: Long): NoteEntity? = noteDao.getById(id)
-
     fun observeNote(id: Long): Flow<NoteEntity?> = noteDao.observeById(id)
-
     fun observeTags(noteId: Long): Flow<List<TagEntity>> = noteDao.observeTagsOfNote(noteId)
     suspend fun getTagIds(noteId: Long): List<Long> = noteDao.getTagIds(noteId)
-
     suspend fun setCategory(id: Long, categoryId: Long?) = noteDao.setCategory(id, categoryId)
-
     // ---- Checklist ----
     fun observeChecklist(noteId: Long): Flow<List<ChecklistItemEntity>> = noteDao.observeChecklist(noteId)
-
     suspend fun getChecklist(noteId: Long): List<ChecklistItemEntity> = noteDao.getChecklist(noteId)
-
     suspend fun setChecklistItemDone(id: Long, done: Boolean) = noteDao.setChecklistItemDone(id, done)
-
     suspend fun createNote(
         title: String, content: String, categoryId: Long?, noteColor: String?, tagIds: Set<Long>,
         checklist: List<ChecklistEntry> = emptyList()
@@ -56,7 +65,6 @@ class NoteRepository(private val noteDao: NoteDao) {
             checklist.toEntities()
         )
     }
-
     suspend fun updateNote(
         id: Long, title: String, content: String, categoryId: Long?, noteColor: String?, tagIds: Set<Long>,
         checklist: List<ChecklistEntry> = emptyList()
@@ -67,19 +75,61 @@ class NoteRepository(private val noteDao: NoteDao) {
         )
     }
 
+    /** Lưu hoặc xóa (null) tóm tắt AI. Không đổi updated_at; bị bỏ qua nếu ghi chú đã khóa. */
+    suspend fun setSummary(id: Long, summary: String?) = noteDao.setSummary(id, summary)
+
+    // ---- Ảnh đính kèm (8b) ----
+    private val attachmentMutex = Mutex()
+
+    fun observeAttachments(noteId: Long): Flow<List<AttachmentEntity>> = attachmentDao.observeByNote(noteId)
+
+    fun attachmentFile(a: AttachmentEntity): File = storage.file(a.filePath)
+
+    /** Trả câu báo lỗi, hoặc null nếu thành công. Không đổi updated_at. */
+    suspend fun addAttachment(noteId: Long, uri: Uri): String? = attachmentMutex.withLock {
+        val note = noteDao.getById(noteId)
+        if (note == null || note.deletedAt != null) return@withLock "Không tìm thấy ghi chú."
+        if (attachmentDao.countByNote(noteId) >= MAX_ATTACHMENTS) {
+            return@withLock "Mỗi ghi chú tối đa $MAX_ATTACHMENTS ảnh."
+        }
+        val stored = storage.import(uri)
+            ?: return@withLock "Không thêm được ảnh (ảnh lỗi hoặc lớn hơn 20 MB)."
+        try {
+            attachmentDao.insert(
+                AttachmentEntity(
+                    noteId = noteId, filePath = stored.path, fileType = stored.mime,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            null
+        } catch (e: CancellationException) {
+            storage.delete(stored.path)
+            throw e
+        } catch (e: Exception) {
+            storage.delete(stored.path)
+            "Không lưu được ảnh."
+        }
+    }
+
+    suspend fun removeAttachment(id: Long) {
+        val a = attachmentDao.getById(id) ?: return
+        attachmentDao.deleteById(id)
+        storage.delete(a.filePath)
+    }
+
+    companion object {
+        const val MAX_ATTACHMENTS = 5
+    }
     fun observeNotes(query: NoteQuery): Flow<List<NoteListItem>> =
         noteDao.observeList(buildListQuery(query)).map { rows -> rows.map { it.toItem() } }
-
     fun observeCount(scope: NoteScope): Flow<Int> =
         noteDao.observeCount(buildCountQuery(NoteQuery(scope = scope)))
-
     fun observeCounts(): Flow<NoteCounts> = combine(
         observeCount(NoteScope.ALL), observeCount(NoteScope.FAVORITES),
         observeCount(NoteScope.ARCHIVED), observeCount(NoteScope.TRASH)
     ) { all, fav, arch, trash -> NoteCounts(all, fav, arch, trash) }
 
     // ---- Hàm dựng truy vấn: danh sách và số đếm dùng CHUNG buildWhere ----
-
     private fun buildWhere(q: NoteQuery, args: MutableList<Any>): String {
         val parts = mutableListOf<String>()
         parts += when (q.scope) {
@@ -150,7 +200,6 @@ class NoteRepository(private val noteDao: NoteDao) {
     }
 
     // ---- Khóa ghi chú ----
-
     private fun requireValidPassword(password: String) {
         require(password.length in PasswordHasher.MIN_PASSWORD_LENGTH..PasswordHasher.MAX_PASSWORD_LENGTH) {
             "Mật khẩu phải từ ${PasswordHasher.MIN_PASSWORD_LENGTH} đến ${PasswordHasher.MAX_PASSWORD_LENGTH} ký tự"

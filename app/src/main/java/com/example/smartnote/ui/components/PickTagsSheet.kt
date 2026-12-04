@@ -36,33 +36,37 @@ fun PickTagsSheet(
     tags: List<TagEntity>,
     selectedIds: Set<Long>,
     onConfirm: (Set<Long>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(selectedIds) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
     ) {
         Column(
-            Modifier
+            modifier = Modifier
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 16.dp)
+                .padding(bottom = 16.dp),
         ) {
             Text(
-                "Chọn thẻ",
+                text = "Chọn thẻ",
                 color = SecondaryText,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(vertical = 8.dp)
+                modifier = Modifier.padding(vertical = 8.dp),
             )
+
             if (tags.isEmpty()) {
-                Text("Chưa có thẻ nào.", color = SecondaryText)
+                Text(
+                    text = "Chưa có thẻ nào.",
+                    color = SecondaryText,
+                )
             } else {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     tags.forEach { tag ->
                         FilterChip(
@@ -70,18 +74,27 @@ fun PickTagsSheet(
                             onClick = {
                                 draft = if (tag.id in draft) draft - tag.id else draft + tag.id
                             },
-                            label = { Text(tag.name) }
+                            label = { Text(tag.name) },
                         )
                     }
                 }
             }
+
             Spacer(Modifier.height(16.dp))
+
             Button(
-                onClick = { onConfirm(draft); onDismiss() },
+                onClick = {
+                    onConfirm(draft)
+                    onDismiss()
+                },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("Xong") }
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Xong")
+            }
         }
     }
 }

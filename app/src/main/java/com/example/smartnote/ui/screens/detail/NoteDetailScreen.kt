@@ -2,6 +2,7 @@ package com.example.smartnote.ui.screens.detail
 
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -66,8 +67,18 @@ import androidx.compose.ui.text.style.TextDecoration
 import com.example.smartnote.data.local.entity.ChecklistItemEntity
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import com.example.smartnote.data.local.entity.AttachmentEntity
+import com.example.smartnote.ui.components.ConfirmDialog
 import com.example.smartnote.ui.components.LockDialog
 import com.example.smartnote.ui.components.LockMode
+import com.example.smartnote.ui.theme.CardBackground
+import java.io.File
+
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun NoteDetailScreen(
@@ -80,9 +91,12 @@ fun NoteDetailScreen(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     var showActions by remember { mutableStateOf(false) }
     var showCategoryPicker by remember { mutableStateOf(false) }
     var lockMode by remember { mutableStateOf<LockMode?>(null) }
+    var showAiConsent by remember { mutableStateOf(false) }
+    var showDeleteSummary by remember { mutableStateOf(false) }
 
     val detail: NoteDetail? = when (val s = state) {
         is UiState.Content -> s.data
@@ -121,6 +135,10 @@ fun NoteDetailScreen(
                                 data = s.data,
                                 onEdit = { onEdit(noteId) },
                                 onToggleChecklist = viewModel::toggleChecklistItem,
+                                onRegenerateSummary = { showAiConsent = true },
+                                onDeleteSummary = { showDeleteSummary = true },
+                                attachments = attachments,
+                                fileOf = viewModel::attachmentFile,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -177,6 +195,83 @@ fun NoteDetailScreen(
                         viewModel.clearLockError()
                         lockMode = null
                     }
+                )
+            }
+
+            if (showAiConsent) {
+                ConfirmDialog(
+                    title = "Gửi nội dung tới AI?",
+                    message = "Tiêu đề và nội dung ghi chú này sẽ được gửi tới dịch vụ AI bên ngoài (Google Gemini) để tạo tóm tắt. Ghi chú gốc không bị thay đổi.",
+                    confirmText = "Gửi",
+                    onConfirm = {
+                        showAiConsent = false
+                        viewModel.generateSummary(note)
+                    },
+                    onDismiss = { showAiConsent = false }
+                )
+            }
+
+            if (showDeleteSummary) {
+                ConfirmDialog(
+                    title = "Xóa tóm tắt?",
+                    message = "Chỉ tóm tắt AI bị xóa, nội dung ghi chú giữ nguyên.",
+                    confirmText = "Xóa",
+                    onConfirm = {
+                        showDeleteSummary = false
+                        viewModel.clearSummary(note)
+                    },
+                    onDismiss = { showDeleteSummary = false },
+                    isDestructive = true
+                )
+            }
+
+            when (val ai = viewModel.summaryAi) {
+                SummaryAiState.Idle -> Unit
+                SummaryAiState.Loading -> AlertDialog(
+                    onDismissRequest = {},   // không đóng khi chạm ngoài; chỉ nút Hủy
+                    containerColor = CardBackground,
+                    shape = RoundedCornerShape(18.dp),
+                    title = { Text("Đang tạo tóm tắt...") },
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Vui lòng đợi trong giây lát.")
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = { TextButton(onClick = viewModel::cancelSummary) { Text("Hủy") } }
+                )
+                is SummaryAiState.Preview -> AlertDialog(
+                    onDismissRequest = viewModel::dismissSummary,
+                    containerColor = CardBackground,
+                    shape = RoundedCornerShape(18.dp),
+                    title = { Text("Tóm tắt do AI tạo") },
+                    text = {
+                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                            Text(ai.text)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.saveSummary(note.id, ai.text) }) {
+                            Text(if (note.summary.isNullOrBlank()) "Lưu tóm tắt" else "Thay tóm tắt")
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = viewModel::dismissSummary) { Text("Hủy") } }
+                )
+                is SummaryAiState.Failed -> AlertDialog(
+                    onDismissRequest = viewModel::dismissSummary,
+                    containerColor = CardBackground,
+                    shape = RoundedCornerShape(18.dp),
+                    title = { Text("Không tạo được tóm tắt") },
+                    text = { Text(ai.message) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            viewModel.dismissSummary()
+                            showAiConsent = true   // gửi lại thì hỏi đồng ý lại
+                        }) { Text("Thử lại") }
+                    },
+                    dismissButton = { TextButton(onClick = viewModel::dismissSummary) { Text("Đóng") } }
                 )
             }
         }
@@ -243,6 +338,10 @@ private fun DetailBody(
     data: NoteDetail,
     onEdit: () -> Unit,
     onToggleChecklist: (ChecklistItemEntity) -> Unit,
+    onRegenerateSummary: () -> Unit,
+    onDeleteSummary: () -> Unit,
+    attachments: List<AttachmentEntity>,
+    fileOf: (AttachmentEntity) -> File,
     modifier: Modifier = Modifier
 ) {
     val note = data.note
@@ -275,10 +374,27 @@ private fun DetailBody(
                 }
             }
             // Chỉ hiển thị; nút "Tạo lại" / "Xóa tóm tắt" làm ở Giai đoạn 7
-            note.summary?.takeIf { it.isNotBlank() }?.let { summary ->
+            // Ghi chú đã khóa (kể cả khi đã mở khóa) không dùng AI
+            val aiAllowed = note.lockHash == null
+            val summary = note.summary
+            if (!summary.isNullOrBlank()) {
                 Spacer(Modifier.height(16.dp))
-                SummaryCard(summary)
+                SummaryCard(
+                    summary = summary,
+                    aiAllowed = aiAllowed,
+                    onRegenerate = onRegenerateSummary,
+                    onDelete = onDeleteSummary
+                )
+            } else if (aiAllowed && note.content.trim().length >= 20) {   // 20 = ngưỡng tối thiểu của AiRepository
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = onRegenerateSummary,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFDDD6FE)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF7C3AED))
+                ) { Text("Tóm tắt bằng AI") }
             }
+
             Spacer(Modifier.height(18.dp))
             val tint = note.noteColor?.toComposeColor()
             // Ghi chú chỉ có checklist (không có chữ) thì không hiện dòng "chưa có nội dung"
@@ -299,6 +415,14 @@ private fun DetailBody(
                 if (showBody) Spacer(Modifier.height(20.dp))
                 ChecklistSection(data.checklist, onToggleChecklist)
             }
+
+            if (attachments.isNotEmpty()) {
+                Spacer(Modifier.height(20.dp))
+                Text("Ảnh · ${attachments.size}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MainText)
+                Spacer(Modifier.height(8.dp))
+                AttachmentGallery(items = attachments, fileOf = fileOf)
+            }
+
             Spacer(Modifier.height(24.dp))
         }
         Button(
@@ -314,7 +438,12 @@ private fun DetailBody(
 }
 
 @Composable
-private fun SummaryCard(summary: String) {
+private fun SummaryCard(
+    summary: String,
+    aiAllowed: Boolean,
+    onRegenerate: () -> Unit,
+    onDelete: () -> Unit
+) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier
@@ -326,9 +455,14 @@ private fun SummaryCard(summary: String) {
         Text("Tóm tắt AI", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6D28D9))
         Spacer(Modifier.height(4.dp))
         Text(summary, fontSize = 14.sp, color = MainText)
+        if (aiAllowed) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDelete) { Text("Xóa tóm tắt", color = SecondaryText) }
+                TextButton(onClick = onRegenerate) { Text("Tạo lại", color = Color(0xFF6D28D9)) }
+            }
+        }
     }
 }
-
 @Composable
 private fun NoteBodyText(content: String) {
     if (content.isBlank()) {

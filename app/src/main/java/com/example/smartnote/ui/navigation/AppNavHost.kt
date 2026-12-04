@@ -31,6 +31,8 @@ import com.example.smartnote.ui.screens.editor.EditorScreen
 import com.example.smartnote.ui.screens.editor.EditorViewModel
 import com.example.smartnote.ui.screens.search.SearchScreen
 import com.example.smartnote.ui.screens.search.SearchViewModel
+import com.example.smartnote.ui.screens.settings.SettingsScreen
+import com.example.smartnote.ui.screens.settings.SettingsViewModel
 import com.example.smartnote.ui.screens.trash.TrashScreen
 import com.example.smartnote.ui.screens.trash.TrashViewModel
 
@@ -148,7 +150,10 @@ fun AppNavHost(factory: ViewModelFactory) {
                 val vm: CategoriesViewModel = viewModel(factory = factory)
                 CategoriesScreen(viewModel = vm)
             }
-            composable(Routes.SETTINGS) { PlaceholderScreen("Cài đặt") }
+            composable(Routes.SETTINGS) {
+                val vm: SettingsViewModel = viewModel(factory = factory)
+                SettingsScreen(viewModel = vm)
+            }
         }
     }
 }

@@ -34,4 +34,7 @@ interface TagDao {
     // note_tags có CASCADE: thẻ tự được gỡ khỏi mọi ghi chú
     @Query("DELETE FROM tags WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("SELECT id FROM tags WHERE name_key = :key LIMIT 1")
+    suspend fun findIdByKey(key: String): Long?
 }
